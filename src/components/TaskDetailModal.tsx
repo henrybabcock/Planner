@@ -14,6 +14,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
+import { isTaskComplete } from "@/lib/tasks";
+import { useToday } from "@/hooks/useToday";
 
 interface TaskDetailModalProps {
   task: Task;
@@ -65,6 +67,7 @@ export default function TaskDetailModal({
   // without a due date in the visible range wouldn't appear there, but it
   // still belongs in this task's detail view.
   const [subtasks, setSubtasks] = useState<Task[]>([]);
+  const today = useToday();
 
   useEffect(() => {
     let ignore = false;
@@ -83,7 +86,8 @@ export default function TaskDetailModal({
 
   const project = projects.find((p) => p.id === task.project_id);
   const repeat = formatRepeatRule(task);
-  const completedSubtasks = subtasks.filter((t) => t.completed).length;
+  const completed = isTaskComplete(task, today);
+  const completedSubtasks = subtasks.filter((t) => isTaskComplete(t, today)).length;
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -95,16 +99,16 @@ export default function TaskDetailModal({
             )}
             <span
               className={cn(
-                task.completed && "text-muted-foreground line-through",
+                completed && "text-muted-foreground line-through",
               )}
             >
               {task.title}
             </span>
             <Badge
-              variant={task.completed ? "secondary" : "outline"}
+              variant={completed ? "secondary" : "outline"}
               className="ml-auto shrink-0 font-normal"
             >
-              {task.completed ? "Complete" : "Active"}
+              {completed ? "Complete" : "Active"}
             </Badge>
           </DialogTitle>
         </DialogHeader>
@@ -138,12 +142,12 @@ export default function TaskDetailModal({
                 key={sub.id}
                 className={cn(
                   "text-sm",
-                  sub.completed
+                  isTaskComplete(sub, today)
                     ? "text-muted-foreground line-through"
                     : "text-foreground",
                 )}
               >
-                {sub.completed ? "✓" : "○"} {sub.title}
+                {isTaskComplete(sub, today) ? "✓" : "○"} {sub.title}
               </li>
             ))}
           </ul>

@@ -10,11 +10,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { isTaskComplete } from "@/lib/tasks";
+import { useToday } from "@/hooks/useToday";
+import type { RepeatRule } from "@/types/database";
 
 interface TaskSummary {
   id: string;
   project_id: string | null;
   completed: boolean;
+  due_date: string | null;
+  repeat_rule: RepeatRule;
+  repeat_interval: number | null;
 }
 
 export default function ProjectList({
@@ -25,6 +31,7 @@ export default function ProjectList({
   tasks: TaskSummary[];
 }) {
   const router = useRouter();
+  const today = useToday();
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -108,7 +115,7 @@ export default function ProjectList({
         )}
         {initialProjects.map((project) => {
           const projectTasks = tasks.filter((t) => t.project_id === project.id);
-          const completed = projectTasks.filter((t) => t.completed).length;
+          const completed = projectTasks.filter((t) => isTaskComplete(t, today)).length;
           const pct = projectTasks.length
             ? Math.round((completed / projectTasks.length) * 100)
             : 0;

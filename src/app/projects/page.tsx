@@ -32,7 +32,7 @@ export default async function ProjectsPage() {
 
   const { data: tasks } = await supabase
     .from("tasks")
-    .select("id, project_id, completed")
+    .select("id, project_id, completed, due_date, repeat_rule, repeat_interval")
     .not("project_id", "is", null);
 
   return (
