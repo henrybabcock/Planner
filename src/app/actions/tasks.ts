@@ -2,43 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
-import type { RepeatRule, TaskInsert, TaskUpdate } from "@/types/database";
-
-// dueDate is a plain "YYYY-MM-DD" calendar date (Postgres `date` column, no
-// time-of-day or timezone). Arithmetic must stay in UTC-based Date methods —
-// local getDate()/setDate() would reinterpret the UTC-midnight instant in
-// the server's local timezone and can shift the result by a day.
-function advanceDueDate(
-  dueDate: string,
-  rule: RepeatRule,
-  repeatInterval: number | null,
-): string {
-  const next = new Date(`${dueDate}T00:00:00Z`);
-  switch (rule) {
-    case "daily":
-      next.setUTCDate(next.getUTCDate() + 1);
-      break;
-    case "weekly":
-      next.setUTCDate(next.getUTCDate() + 7);
-      break;
-    case "monthly":
-      next.setUTCMonth(next.getUTCMonth() + 1);
-      break;
-    case "weekdays": {
-      next.setUTCDate(next.getUTCDate() + 1);
-      const day = next.getUTCDay(); // 0 = Sunday, 6 = Saturday
-      if (day === 6) next.setUTCDate(next.getUTCDate() + 2);
-      else if (day === 0) next.setUTCDate(next.getUTCDate() + 1);
-      break;
-    }
-    case "every_n_days":
-      next.setUTCDate(next.getUTCDate() + (repeatInterval ?? 1));
-      break;
-    case "none":
-      break;
-  }
-  return next.toISOString().slice(0, 10);
-}
+import { advanceDueDate, rewindDueDate } from "@/lib/tasks";
+import type { TaskInsert, TaskUpdate } from "@/types/database";
 
 export async function createTask(input: TaskInsert) {
   const supabase = await createClient();
@@ -89,10 +54,16 @@ export async function toggleTaskFavorite(
   revalidatePath("/projects");
 }
 
-export async function toggleTaskComplete(
-  id: string,
-  currentlyCompleted: boolean,
-) {
+// `currentlyComplete` is the checkbox's *displayed* state (see
+// isTaskComplete in src/lib/tasks.ts), not the raw stored `completed` column
+// — for a repeating task those two can disagree on purpose. Completing a
+// repeating task advances due_date to its next occurrence and marks it
+// complete, so it reads as "done" right up until that next occurrence
+// arrives, at which point it reverts to active on its own — no scheduled job
+// needed, since isTaskComplete derives the display from today vs. due_date
+// on every render. Un-completing does the exact inverse: rewind due_date and
+// clear the flag, so toggling twice in a row is always a no-op.
+export async function toggleTaskComplete(id: string, currentlyComplete: boolean) {
   const supabase = await createClient();
 
   const { data: task, error: fetchError } = await supabase
@@ -102,32 +73,20 @@ export async function toggleTaskComplete(
     .single();
   if (fetchError) throw fetchError;
 
-  // Repeating tasks with a due date advance to the next occurrence
-  // instead of staying marked complete.
-  if (
-    !currentlyCompleted &&
-    task.repeat_rule !== "none" &&
-    task.due_date
-  ) {
-    const { error } = await supabase
-      .from("tasks")
-      .update({
-        due_date: advanceDueDate(
-          task.due_date,
-          task.repeat_rule,
-          task.repeat_interval,
-        ),
-        completed: false,
-      })
-      .eq("id", id);
-    if (error) throw error;
-  } else {
-    const { error } = await supabase
-      .from("tasks")
-      .update({ completed: !currentlyCompleted })
-      .eq("id", id);
-    if (error) throw error;
-  }
+  const isRepeating = task.repeat_rule !== "none" && task.due_date;
+
+  const update = isRepeating
+    ? {
+        completed: !currentlyComplete,
+        due_date: currentlyComplete
+          ? rewindDueDate(task.due_date!, task.repeat_rule, task.repeat_interval)
+          : advanceDueDate(task.due_date!, task.repeat_rule, task.repeat_interval),
+      }
+    : { completed: !currentlyComplete };
+
+  const { error } = await supabase.from("tasks").update(update).eq("id", id);
+  if (error) throw error;
 
   revalidatePath("/");
+  revalidatePath("/projects");
 }

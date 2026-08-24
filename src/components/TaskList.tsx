@@ -21,6 +21,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { isTaskComplete } from "@/lib/tasks";
+import { useToday } from "@/hooks/useToday";
 
 type StatusFilter = "all" | "active" | "completed" | "favorites";
 
@@ -36,6 +38,15 @@ export default function TaskList({
   const [showNewTaskForm, setShowNewTaskForm] = useState(false);
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("active");
   const [projectFilter, setProjectFilter] = useState("none");
+  const today = useToday();
+  // Tasks toggled complete/incomplete this session stay visible in the
+  // status filter they were toggled from, rather than immediately jumping to
+  // wherever their new status belongs — a real page reload is what clears
+  // this, not router.refresh(), so there's a window to undo a misclick
+  // without having to switch filters first.
+  const [recentlyToggledIds, setRecentlyToggledIds] = useState<Set<string>>(
+    new Set(),
+  );
 
   // Sync local (optimistic-update) state from server-provided props during
   // render rather than via useEffect, per React's recommended pattern.
@@ -48,8 +59,9 @@ export default function TaskList({
   const topLevelTasks = tasks
     .filter((t) => t.parent_task_id === null)
     .filter((t) => {
-      if (statusFilter === "active") return !t.completed;
-      if (statusFilter === "completed") return t.completed;
+      if (recentlyToggledIds.has(t.id)) return true;
+      if (statusFilter === "active") return !isTaskComplete(t, today);
+      if (statusFilter === "completed") return isTaskComplete(t, today);
       if (statusFilter === "favorites") return t.is_favorite;
       return true;
     })
@@ -82,6 +94,7 @@ export default function TaskList({
   }
 
   async function handleToggleComplete(id: string, currentlyCompleted: boolean) {
+    setRecentlyToggledIds((prev) => new Set(prev).add(id));
     await toggleTaskComplete(id, currentlyCompleted);
     router.refresh();
   }

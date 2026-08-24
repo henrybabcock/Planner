@@ -17,6 +17,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { cn } from "@/lib/utils";
+import { isTaskComplete } from "@/lib/tasks";
+import { useToday } from "@/hooks/useToday";
 
 interface TaskItemProps {
   task: Task;
@@ -69,8 +71,10 @@ export default function TaskItem({
   const [addingSubtask, setAddingSubtask] = useState(false);
   const [showNotes, setShowNotes] = useState(false);
   const [subtasksExpanded, setSubtasksExpanded] = useState(false);
+  const today = useToday();
 
-  const completedSubtasks = subtasks.filter((t) => t.completed).length;
+  const completed = isTaskComplete(task, today);
+  const completedSubtasks = subtasks.filter((t) => isTaskComplete(t, today)).length;
   const hasSubtasks = subtasks.length > 0;
   const project = projects.find((p) => p.id === task.project_id);
 
@@ -115,9 +119,9 @@ export default function TaskItem({
           )}
 
           <Checkbox
-            checked={task.completed}
-            onCheckedChange={() => onToggleComplete(task.id, task.completed)}
-            aria-label={task.completed ? "Mark incomplete" : "Mark complete"}
+            checked={completed}
+            onCheckedChange={() => onToggleComplete(task.id, completed)}
+            aria-label={completed ? "Mark incomplete" : "Mark complete"}
             className="mt-2 size-[18px] shrink-0"
           />
 
@@ -126,7 +130,7 @@ export default function TaskItem({
               <span
                 className={cn(
                   "text-sm font-medium",
-                  task.completed && "text-muted-foreground line-through",
+                  completed && "text-muted-foreground line-through",
                 )}
               >
                 {task.title}

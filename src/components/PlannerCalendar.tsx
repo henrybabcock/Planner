@@ -15,6 +15,8 @@ import EventFormModal from "./EventFormModal";
 import TaskDetailModal from "./TaskDetailModal";
 import type { Event, Project, RepeatRule, Task } from "@/types/database";
 import { eventColorHex } from "@/lib/event-colors";
+import { isTaskComplete, todayLocalDateString } from "@/lib/tasks";
+import { useToday } from "@/hooks/useToday";
 
 const localizer = dayjsLocalizer(dayjs);
 
@@ -164,12 +166,16 @@ async function fetchCalendarItems(
       .lte("start_time", end.toISOString()),
   ]);
 
+  // This only ever runs client-side (from a useEffect), so there's no SSR
+  // render to disagree with — no need for useToday()'s hydration-safe "" dance.
+  const today = todayLocalDateString();
   const taskItems: CalendarItem[] = (tasksRes.data ?? [])
     .filter((t) => t.due_date)
     .map((t) => {
       const date = parseDateOnlyLocal(t.due_date!);
+      const complete = isTaskComplete(t, today);
       return {
-        title: `${t.is_favorite ? "★ " : ""}${t.completed ? "✓ " : ""}${t.title}`,
+        title: `${t.is_favorite ? "★ " : ""}${complete ? "✓ " : ""}${t.title}`,
         start: date,
         end: date,
         allDay: true,
@@ -200,6 +206,7 @@ export default function PlannerCalendar({
   projects?: Project[];
 }) {
   const [items, setItems] = useState<CalendarItem[]>([]);
+  const today = useToday();
   const [range, setRange] = useState(() => {
     const now = dayjs();
     return { start: now.startOf("week").toDate(), end: now.endOf("week").toDate() };
@@ -211,6 +218,24 @@ export default function PlannerCalendar({
   const [date, setDate] = useState(new Date());
   const [refreshToken, setRefreshToken] = useState(0);
   const [modal, setModal] = useState<ModalState>(null);
+
+  // Phone-sized screens default to Day rather than Week — a one-time check
+  // on mount (not a live resize listener), so rotating the phone or resizing
+  // a desktop window doesn't yank the view out from under whatever the user
+  // picked. The narrower Day view still has everything it needs: `items`
+  // already holds the whole week's data from the initial fetch below, and
+  // Day view just renders today's slice of it.
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 640px)").matches) {
+      // Deliberately not moved to useSyncExternalStore: that would make this
+      // live-track viewport width, continuously overriding the view whenever
+      // it crosses the breakpoint — not the one-time default this is meant
+      // to be. There's no async race here either, so this genuinely is a
+      // plain "synchronize with an external system on mount" effect.
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setView(Views.DAY);
+    }
+  }, []);
 
   useEffect(() => {
     let ignore = false;
@@ -281,7 +306,7 @@ export default function PlannerCalendar({
               backgroundColor: isTask
                 ? "#64748b" // slate-500, so tasks read as distinct from events
                 : eventColorHex(item.resource.event.color),
-              opacity: isTask && item.resource.task.completed ? 0.5 : 1,
+              opacity: isTask && isTaskComplete(item.resource.task, today) ? 0.5 : 1,
               border: "none",
               borderRadius: "4px",
               fontSize: "0.75rem",

@@ -8,6 +8,8 @@ import { updateTask } from "@/app/actions/tasks";
 import type { Task } from "@/types/database";
 import { Button } from "@/components/ui/button";
 import { Maximize2, ZoomIn, ZoomOut } from "lucide-react";
+import { isTaskComplete } from "@/lib/tasks";
+import { useToday } from "@/hooks/useToday";
 
 // "YYYY-MM-DD" -> local midnight. Never use `new Date("YYYY-MM-DD")` here —
 // that parses as UTC midnight and can render on the wrong calendar day
@@ -123,6 +125,7 @@ export default function ProjectGantt({
   const ganttRef = useRef<GanttStatic | null>(null);
   const didInitialFitRef = useRef(false);
   const callbacksRef = useRef({ onTaskClick, onTaskDatesChanged });
+  const today = useToday();
 
   useEffect(() => {
     callbacksRef.current = { onTaskClick, onTaskDatesChanged };
@@ -209,7 +212,7 @@ export default function ProjectGantt({
           text: t.title,
           start_date: start,
           end_date: end,
-          progress: t.completed ? 1 : 0,
+          progress: isTaskComplete(t, today) ? 1 : 0,
         };
       }),
     });
@@ -221,7 +224,7 @@ export default function ProjectGantt({
       didInitialFitRef.current = true;
       instance.ext.zoom.zoomToFit();
     }
-  }, [plottable]);
+  }, [plottable, today]);
 
   return (
     <div>
